@@ -42,6 +42,11 @@ test("applyThinkingSuffix: does not double-append if model already has thinking 
 	assert.equal(applyThinkingSuffix("claude-3:low", "high"), "claude-3:low");
 });
 
+test("applyThinkingSuffix: preserves cursor composer variant suffixes", () => {
+	assert.equal(applyThinkingSuffix("cursor/composer-2.5:fast", "high"), "cursor/composer-2.5:fast");
+	assert.equal(applyThinkingSuffix("cursor/composer-2-5:slow", "high"), "cursor/composer-2-5:slow");
+});
+
 test("applyThinkingSuffix: ignores invalid thinking level", () => {
 	assert.equal(applyThinkingSuffix("gpt-4", "invalid"), "gpt-4");
 	assert.equal(applyThinkingSuffix("gpt-4", "EXTREME"), "gpt-4");

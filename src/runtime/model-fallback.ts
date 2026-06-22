@@ -125,9 +125,13 @@ export function configuredModelInfosFromPiConfig(cwd?: string): AvailableModelIn
 	]);
 }
 
+const THINKING_SUFFIXES = new Set(["off", "minimal", "low", "medium", "high", "xhigh"]);
+
 export function splitThinkingSuffix(model: string): { baseModel: string; thinkingSuffix: string } {
 	const colonIdx = model.lastIndexOf(":");
 	if (colonIdx === -1) return { baseModel: model, thinkingSuffix: "" };
+	const suffix = model.substring(colonIdx + 1);
+	if (!THINKING_SUFFIXES.has(suffix)) return { baseModel: model, thinkingSuffix: "" };
 	return {
 		baseModel: model.substring(0, colonIdx),
 		thinkingSuffix: model.substring(colonIdx),

@@ -7,6 +7,7 @@ import { getAgentSessionOptions } from "../agents/agent-config.ts";
 
 const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh"];
 const PROMPT_RUNTIME_EXTENSION_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "prompt", "prompt-runtime.ts");
+const CURSOR_PROVIDER_EXTENSION_RELATIVE_PATH = ["npm", "node_modules", "pi-cursor-sdk", "src", "index.ts"];
 const TASK_ARG_LIMIT = 8000;
 const DEFAULT_MAX_CREW_DEPTH = 2;
 
@@ -32,8 +33,31 @@ function isValidThinkingLevel(value: string | undefined): value is string {
 	return value !== undefined && THINKING_LEVELS.includes(value);
 }
 
+function hasCursorComposerVariantSuffix(model: string): boolean {
+	return /^cursor\/composer[^:]*:(fast|slow)$/.test(model);
+}
+
+function piAgentDir(env: NodeJS.ProcessEnv = process.env): string {
+	return env.PI_CODING_AGENT_DIR || path.join(os.homedir(), ".pi", "agent");
+}
+
+function isCursorModel(model: string | undefined): boolean {
+	return model?.startsWith("cursor/") === true;
+}
+
+function uniquePaths(paths: string[]): string[] {
+	return Array.from(new Set(paths));
+}
+
+function providerExtensionPathsForModel(model: string | undefined, env: NodeJS.ProcessEnv = process.env): string[] {
+	if (!isCursorModel(model)) return [];
+	const cursorExtensionPath = path.join(piAgentDir(env), ...CURSOR_PROVIDER_EXTENSION_RELATIVE_PATH);
+	return fs.existsSync(cursorExtensionPath) ? [cursorExtensionPath] : [];
+}
+
 export function applyThinkingSuffix(model: string | undefined, thinking: string | undefined): string | undefined {
 	if (!model || !thinking || thinking === "off") return model;
+	if (hasCursorComposerVariantSuffix(model)) return model;
 	const colonIdx = model.lastIndexOf(":");
 	if (colonIdx !== -1 && isValidThinkingLevel(model.substring(colonIdx + 1))) return model;
 	// Invalid config values fall back to Pi's default thinking behavior.
@@ -63,29 +87,32 @@ export function checkCrewDepth(inputMaxDepth?: number, env: NodeJS.ProcessEnv = 
 
 /**
  * Create a safe temp directory with symlink protection.
- * 1. mkdtempSync to create the directory
- * 2. lstatSync to verify it is not a symlink (TOCTOU safety)
- * 3. realpathSync to resolve the canonical path
+ *
+ * macOS commonly exposes `/tmp` as a symlink to `/private/tmp`. Refusing every
+ * symlinked temp base breaks otherwise-safe child workers. Resolve the base to
+ * its canonical directory before creation, then verify the created directory is
+ * not itself a symlink and remains contained by the canonical base.
  */
 function createSafeTempDir(base: string, prefix: string): string {
 	if (!fs.existsSync(base)) fs.mkdirSync(base, { recursive: true });
-	// Verify base dir is not a symlink (TOCTOU safety)
-	const baseStat = fs.lstatSync(base);
-	if (baseStat.isSymbolicLink()) throw new Error("Refusing to create temp dir in symlinked base: " + base);
-	// Resolve base to canonical path before joining
 	const resolvedBase = fs.realpathSync(base);
 	const rawTempDir = fs.mkdtempSync(path.join(resolvedBase, prefix));
 	try {
 		const stat = fs.lstatSync(rawTempDir);
 		if (stat.isSymbolicLink()) throw new Error("temp dir is a symlink");
+		const realTempDir = fs.realpathSync(rawTempDir);
+		const relative = path.relative(resolvedBase, realTempDir);
+		if (relative.startsWith("..") || path.isAbsolute(relative)) {
+			throw new Error("temp dir escapes resolved base");
+		}
+		return realTempDir;
 	} catch (e) {
+		fs.rmSync(rawTempDir, { recursive: true, force: true });
 		if (e instanceof Error && e.message.includes("symlink")) {
-			fs.rmSync(rawTempDir, { recursive: true, force: true });
 			throw new Error("Refusing to use symlinked temp directory.");
 		}
 		throw e;
 	}
-	return fs.realpathSync(rawTempDir);
 }
 
 export function buildPiWorkerArgs(input: BuildPiWorkerArgsInput): BuildPiWorkerArgsResult {
@@ -113,10 +140,10 @@ export function buildPiWorkerArgs(input: BuildPiWorkerArgsInput): BuildPiWorkerA
 	// Always add --no-extensions before --extension to prevent user extensions from being auto-loaded.
 	// User extensions in ~/.pi/agent/extensions/ may fail due to missing dependencies.
 	args.push("--no-extensions");
-	if (input.agent.extensions !== undefined) {
-		for (const extension of [PROMPT_RUNTIME_EXTENSION_PATH, ...input.agent.extensions]) args.push("--extension", extension);
-	} else {
-		args.push("--extension", PROMPT_RUNTIME_EXTENSION_PATH);
+	const providerExtensionPaths = providerExtensionPathsForModel(resolvedModel, input.env);
+	const agentExtensionPaths = input.agent.extensions ?? [];
+	for (const extension of uniquePaths([...providerExtensionPaths, PROMPT_RUNTIME_EXTENSION_PATH, ...agentExtensionPaths])) {
+		args.push("--extension", extension);
 	}
 	if (!input.agent.inheritSkills) args.push("--no-skills");
 	for (const skillPath of input.skillPaths ?? []) args.push("--skill", skillPath);

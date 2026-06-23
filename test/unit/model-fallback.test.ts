@@ -8,6 +8,7 @@ import { buildConfiguredModelCandidates, buildConfiguredModelRouting, buildModel
 test("splitThinkingSuffix preserves model suffix", () => {
 	assert.deepEqual(splitThinkingSuffix("claude-sonnet:high"), { baseModel: "claude-sonnet", thinkingSuffix: ":high" });
 	assert.deepEqual(splitThinkingSuffix("openai/gpt-5"), { baseModel: "openai/gpt-5", thinkingSuffix: "" });
+	assert.deepEqual(splitThinkingSuffix("cursor/composer-2.5:fast"), { baseModel: "cursor/composer-2.5:fast", thinkingSuffix: "" });
 });
 
 test("resolveModelCandidate expands unique bare model", () => {
@@ -65,6 +66,19 @@ test("buildConfiguredModelRouting persists requested model and fallback chain", 
 	assert.equal(routing.requested, "claude-haiku-4-5");
 	assert.deepEqual(routing.candidates, ["openai-codex/gpt-5-mini", "openai-codex/gpt-5.5"]);
 	assert.match(routing.reason ?? "", /fallback/);
+});
+
+test("buildConfiguredModelCandidates keeps cursor composer variants when the registry advertises them", () => {
+	const modelRegistry = {
+		getAvailable: () => [
+			{ provider: "cursor", id: "composer-2.5:fast" },
+			{ provider: "openai", id: "gpt-5.4" },
+		],
+	};
+	assert.deepEqual(
+		buildConfiguredModelCandidates({ agentModel: "cursor/composer-2.5:fast", parentModel: { provider: "openai", id: "gpt-5.4" }, modelRegistry }),
+		["cursor/composer-2.5:fast", "openai/gpt-5.4"],
+	);
 });
 
 test("buildConfiguredModelCandidates falls back to Pi default when no configured model is selected", () => {

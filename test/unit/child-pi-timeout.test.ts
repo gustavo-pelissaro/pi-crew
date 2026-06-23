@@ -38,6 +38,29 @@ test("buildPiWorkerArgs includes model from agent config", () => {
 	assert.equal(result.args[modelIdx + 1], "claude-sonnet-4");
 });
 
+test("buildPiWorkerArgs preserves cursor composer variant without appending thinking", () => {
+	const agentWithModel: AgentConfig = { ...minimalAgent, model: "cursor/composer-2.5:slow", thinking: "high" };
+	const result = buildPiWorkerArgs({ task: "test", agent: agentWithModel });
+	const modelIdx = result.args.indexOf("--model");
+	assert.ok(modelIdx !== -1, "--model flag missing");
+	assert.equal(result.args[modelIdx + 1], "cursor/composer-2.5:slow");
+});
+
+test("buildPiWorkerArgs loads the cursor provider extension for cursor models", () => {
+	const agentRoot = fs.mkdtempSync(path.join(os.tmpdir(), "pi-crew-cursor-provider-"));
+	const extensionPath = path.join(agentRoot, "npm", "node_modules", "pi-cursor-sdk", "src", "index.ts");
+	fs.mkdirSync(path.dirname(extensionPath), { recursive: true });
+	fs.writeFileSync(extensionPath, "export {};\n", "utf-8");
+	try {
+		const agentWithModel: AgentConfig = { ...minimalAgent, model: "cursor/composer-2.5:fast", thinking: "off" };
+		const result = buildPiWorkerArgs({ task: "test", agent: agentWithModel, env: { PI_CODING_AGENT_DIR: agentRoot } as NodeJS.ProcessEnv });
+		const extensionArgs = result.args.flatMap((value, index, array) => value === "--extension" ? [array[index + 1]] : []);
+		assert.ok(extensionArgs.includes(extensionPath), "expected cursor provider extension to be passed explicitly");
+	} finally {
+		fs.rmSync(agentRoot, { recursive: true, force: true });
+	}
+});
+
 test("buildPiWorkerArgs creates temp file for system prompt", () => {
 	const agentWithPrompt: AgentConfig = { ...minimalAgent, systemPrompt: "You are a specialist." };
 	const result = buildPiWorkerArgs({ task: "test", agent: agentWithPrompt });
@@ -49,6 +72,33 @@ test("buildPiWorkerArgs creates temp file for system prompt", () => {
 	assert.equal(fs.readFileSync(promptPath, "utf-8"), "You are a specialist.");
 	cleanupTempDir(result.tempDir);
 	assert.ok(!fs.existsSync(result.tempDir), "tempDir should be cleaned up");
+});
+
+test("buildPiWorkerArgs accepts symlinked TMPDIR after resolving canonical base", () => {
+	if (process.platform === "win32") return;
+	const previousTmpDir = process.env.TMPDIR;
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), "pi-crew-symlink-tmp-root-"));
+	const realBase = path.join(root, "real-tmp");
+	const linkBase = path.join(root, "tmp-link");
+	fs.mkdirSync(realBase);
+	try {
+		fs.symlinkSync(realBase, linkBase, "dir");
+	} catch {
+		fs.rmSync(root, { recursive: true, force: true });
+		return;
+	}
+	try {
+		process.env.TMPDIR = linkBase;
+		const agentWithPrompt: AgentConfig = { ...minimalAgent, systemPrompt: "safe temp" };
+		const result = buildPiWorkerArgs({ task: "test", agent: agentWithPrompt });
+		assert.ok(result.tempDir, "expected tempDir to be created");
+		assert.ok(fs.realpathSync(result.tempDir).startsWith(fs.realpathSync(realBase)));
+		cleanupTempDir(result.tempDir);
+	} finally {
+		if (previousTmpDir === undefined) delete process.env.TMPDIR;
+		else process.env.TMPDIR = previousTmpDir;
+		fs.rmSync(root, { recursive: true, force: true });
+	}
 });
 
 test("buildPiWorkerArgs increments depth in env vars", () => {

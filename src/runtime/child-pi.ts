@@ -441,7 +441,13 @@ export async function runChildPi(input: ChildPiRunInput): Promise<ChildPiRunResu
 		if (mock === "retryable-failure") return { exitCode: 1, stdout: "", stderr: "[MOCK] rate limit: mock failure" };
 		return { exitCode: 1, stdout: "", stderr: `[MOCK] failure: ${mock}` };
 	}
-	const built = buildPiWorkerArgs({ task: effectiveTask, agent: input.agent, model: input.model, sessionEnabled: true, maxDepth: input.maxDepth, skillPaths: input.skillPaths, role: input.role });
+	// sessionEnabled: false — child-process workers run in-memory and must NOT write
+	// .jsonl session files into the shared ~/.pi/agent/sessions/<cwd>/ dir. Those files
+	// are indistinguishable from real interactive chats in Pi's /resume list and pollute
+	// it (see ~173-file pileup). Workers are one-shot: the result is captured from
+	// stdout/exitCode below, and full transcripts are kept in .crew/artifacts/. Live
+	// agents (live-session-runtime) use a separate SessionManager path and are unaffected.
+	const built = buildPiWorkerArgs({ task: effectiveTask, agent: input.agent, model: input.model, sessionEnabled: false, maxDepth: input.maxDepth, skillPaths: input.skillPaths, role: input.role });
 	const spawnSpec = getPiSpawnCommand(built.args);
 	try {
 		return await new Promise<ChildPiRunResult>((resolve) => {

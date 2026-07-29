@@ -17,6 +17,7 @@ Maps pi-crew behavior to proof. Every row must have real validation evidence.
 | Story | Contract | Unit | Integration | CI | Status | Evidence |
 |-------|----------|------|-------------|-----|--------|----------|
 | Core team run | `docs/product/team-run.md` | yes | yes | yes 3/3 | implemented | 2703 tests pass (133 suites) |
+| Workflow dependency and verifier closeout guards | `docs/product/team-run.md` | yes | no | no | implemented | task-graph-scheduler.test.ts (review/fast-fix ordering), task-graph.test.ts (strict dependency validation), output-validator.test.ts and crew-contracts.test.ts (failed verifier closeout) |
 | Child process runner | `docs/product/child-process.md` | yes | yes | yes 3/3 | implemented | child-pi-pool.test.ts, child-pi-timeout.test.ts, mock-child-run.test.ts |
 | Async runner | `docs/product/async-runner.md` | yes | yes | yes 3/3 | implemented | async-runner.test.ts, async-restart-recovery.test.ts |
 | Live session | `docs/product/live-session.md` | yes | no | yes 3/3 | implemented | live-session-context.test.ts, live-session-runtime.test.ts |

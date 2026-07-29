@@ -20,6 +20,7 @@ import { runLiveSessionTask } from "../live-session-runtime.ts";
 import { shouldAppendProgressEventUpdate, type ProgressEventSummary } from "../progress-event-coalescer.ts";
 import { applyAgentProgressEvent, applyUsageToProgress, progressEventSummary, shouldFlushProgressEvent } from "./progress.ts";
 import type { ParsedPiJsonOutput } from "../pi-json-output.ts";
+import type { YieldResult } from "../yield-handler.ts";
 
 export interface RunLiveTaskInput {
 	manifest: TeamRunManifest;
@@ -49,6 +50,7 @@ export interface RunLiveTaskOutput {
 	exitCode: number | null;
 	error?: string;
 	parsedOutput?: ParsedPiJsonOutput;
+	yieldResult?: YieldResult;
 	resultArtifact: ArtifactDescriptor;
 	logArtifact?: ArtifactDescriptor;
 	transcriptArtifact?: ArtifactDescriptor;
@@ -145,5 +147,5 @@ export async function runLiveTask(input: RunLiveTaskInput): Promise<RunLiveTaskO
 	const resultArtifact = writeArtifact(manifest.artifactsRoot, { kind: "result", relativePath: `results/${task.id}.txt`, content: liveResult.stdout || liveResult.stderr || "(no output)", producer: task.id });
 	const logArtifact = writeArtifact(manifest.artifactsRoot, { kind: "log", relativePath: `logs/${task.id}.log`, content: [`runtime=live-session`, `finalExitCode=${exitCode ?? "null"}`, `jsonEvents=${liveResult.jsonEvents}`, liveResult.usage ? `usage=${JSON.stringify(liveResult.usage)}` : "", "", "STDOUT:", liveResult.stdout, "", "STDERR:", liveResult.stderr].join("\n"), producer: task.id });
 	const transcriptArtifact = fs.existsSync(transcriptPath) ? writeArtifact(manifest.artifactsRoot, { kind: "log", relativePath: `transcripts/${task.id}.jsonl`, content: fs.readFileSync(transcriptPath, "utf-8"), producer: task.id }) : undefined;
-	return { task, tasks, startupEvidence, exitCode, error: error || undefined, parsedOutput, resultArtifact, logArtifact, transcriptArtifact };
+	return { task, tasks, startupEvidence, exitCode, error: error || undefined, parsedOutput, yieldResult: liveResult.yieldResult, resultArtifact, logArtifact, transcriptArtifact };
 }

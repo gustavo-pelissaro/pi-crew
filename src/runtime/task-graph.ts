@@ -6,9 +6,12 @@
  * concurrently and wave N+1 depends on at least one task in wave N.
  */
 
+import { resolveTaskDependencies } from "../utils/task-dependencies.ts";
+
 /** A lightweight node representation for the execution DAG. */
 export interface TaskNode {
 	id: string;
+	stepId?: string;
 	dependsOn: string[];
 	phase?: string;
 }
@@ -41,6 +44,7 @@ export function buildExecutionPlan(tasks: TaskNode[]): ExecutionPlan {
 	if (tasks.length === 0) {
 		return { waves: [], hasCycle: false };
 	}
+	tasks = resolveTaskDependencies(tasks);
 
 	// HIGH-9: Detect self-dependency
 	for (const task of tasks) {
@@ -49,7 +53,6 @@ export function buildExecutionPlan(tasks: TaskNode[]): ExecutionPlan {
 		}
 	}
 
-	const idSet = new Set<string>(tasks.map((t) => t.id));
 	const adjacency = new Map<string, Set<string>>();       // id -> ids that depend on it
 	const inDegree = new Map<string, number>();
 
@@ -61,7 +64,6 @@ export function buildExecutionPlan(tasks: TaskNode[]): ExecutionPlan {
 	for (const task of tasks) {
 		let degree = 0;
 		for (const dep of task.dependsOn) {
-			if (!idSet.has(dep)) continue; // ignore unknown deps
 			adjacency.get(dep)!.add(task.id);
 			degree++;
 		}
@@ -165,6 +167,7 @@ export function getReadyTasks(plan: ExecutionPlan, completedTaskIds: Set<string>
  */
 export function detectCycles(tasks: TaskNode[]): string[][] {
 	if (tasks.length === 0) return [];
+	tasks = resolveTaskDependencies(tasks);
 
 	const idSet = new Set<string>(tasks.map((t) => t.id));
 	const adjacency = new Map<string, string[]>();
@@ -258,6 +261,7 @@ export function getBlockingTasks(tasks: TaskNode[], taskId: string, completedIds
  */
 export function topologicalSort(tasks: TaskNode[]): string[] {
 	if (tasks.length === 0) return [];
+	tasks = resolveTaskDependencies(tasks);
 
 	const idSet = new Set(tasks.map((t) => t.id));
 	const inDegree = new Map<string, number>();

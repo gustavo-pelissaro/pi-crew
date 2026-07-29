@@ -288,6 +288,7 @@ function dagReadyTaskIds(tasks: TeamTaskState[], completedIds: Set<string>): str
 	if (!hasExplicitDeps) return null;
 	const nodes: TaskNode[] = tasks.map((t) => ({
 		id: t.id,
+		stepId: t.stepId,
 		dependsOn: t.dependsOn,
 		phase: t.adaptive?.phase ?? t.stepId,
 	}));

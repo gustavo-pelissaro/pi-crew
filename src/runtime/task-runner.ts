@@ -112,6 +112,7 @@ import {
 	type YieldResult,
 } from "./yield-handler.ts";
 import {
+	outputValidationBlockReason,
 	validateWorkerOutput,
 	type OutputValidationResult,
 } from "./output-validator.ts";
@@ -319,6 +320,7 @@ export async function runTeamTask(
 		let error: string | undefined;
 		let modelAttempts: ModelAttemptSummary[] | undefined;
 		let parsedOutput: ParsedPiJsonOutput | undefined;
+		let yieldResult: YieldResult | undefined;
 		let finalStdout = "";
 		let transcriptPath: string | undefined;
 		let terminalEvidence: OperationTerminalEvidence[] = [];
@@ -865,6 +867,7 @@ export async function runTeamTask(
 			exitCode = live.exitCode;
 			error = live.error;
 			parsedOutput = live.parsedOutput;
+			yieldResult = live.yieldResult;
 			// Bug #21 fix: live-session may not produce structured output via submit_result,
 			// leaving finalText empty. Re-write resultArtifact with parsedOutput.finalText
 			// so downstream tasks that depend on this task can read meaningful output.
@@ -898,8 +901,6 @@ export async function runTeamTask(
 		}
 
 		// --- Yield-based completion contract ---
-		// _yieldResult: preserved for future use — yield completion contract not yet wired to task.result
-		let _yieldResult: YieldResult | undefined;
 		let noYield = false;
 		// Child-process workers do not have a submit_result tool — the yield contract
 		// only applies to live-session workers where submit_result is injected by the
@@ -913,8 +914,8 @@ export async function runTeamTask(
 				const yieldEvent = collectedJsonEvents.find((e) =>
 					isYieldEvent(e),
 				);
-				if (yieldEvent) {
-					_yieldResult = extractYieldResult(yieldEvent);
+				if (yieldEvent && !yieldResult) {
+					yieldResult = extractYieldResult(yieldEvent);
 				}
 			} else if (!error) {
 				noYield = true;
@@ -1021,7 +1022,7 @@ export async function runTeamTask(
 		let outputValidation: OutputValidationResult | undefined;
 		if (!error) {
 			const outputText = parsedOutput?.finalText ?? finalStdout;
-			if (outputText) {
+			if (outputText || task.role === "verifier") {
 				outputValidation = validateWorkerOutput(task.role, outputText);
 				if (!outputValidation.valid) {
 					await appendEventAsync(manifest.eventsPath, {
@@ -1033,6 +1034,7 @@ export async function runTeamTask(
 							formatMatch: outputValidation.formatMatch,
 							structurePreserved:
 								outputValidation.structurePreserved,
+							verifierOutcome: outputValidation.verifierOutcome,
 							issues: outputValidation.issues,
 						},
 					});
@@ -1049,15 +1051,18 @@ export async function runTeamTask(
 		}
 
 		// --- ECC VERIFICATION_LOOP: Compute verification evidence before building task object ---
-		// Compute verification evidence (may be async if verification commands need to run)
+		// Structured yield metadata takes precedence over the exact verifier output marker.
+		const outputBlockReason = outputValidationBlockReason(task.role, outputValidation, yieldResult);
 		const baseEvidence = createVerificationEvidence(
 			taskPacket.verification,
-			!error,
+			!error && !outputBlockReason,
 			error
 				? `Task failed: ${error}`
-				: runtimeKind === "scaffold"
-					? "Safe scaffold mode; verification commands were not executed."
-					: `${runtimeKind} worker finished without reporting a verification failure.`,
+				: outputBlockReason
+					? outputBlockReason
+					: runtimeKind === "scaffold"
+						? "Safe scaffold mode; verification commands were not executed."
+						: `${runtimeKind} worker finished without reporting a verification failure.`,
 		);
 
 		// Only execute verification commands when:
@@ -1065,7 +1070,7 @@ export async function runTeamTask(
 		// 2. Verification contract has commands
 		// 3. Not in scaffold mode (scaffold mode intentionally skips execution)
 		let verificationEvidence: VerificationEvidence = baseEvidence;
-		if (!error && runtimeKind !== "scaffold" && taskPacket.verification?.commands?.length) {
+		if (!error && !outputBlockReason && runtimeKind !== "scaffold" && taskPacket.verification?.commands?.length) {
 			try {
 				const commandResults = await executeVerificationCommands(
 					taskPacket.verification,
@@ -1203,6 +1208,14 @@ export async function runTeamTask(
 					producer: task.id,
 				})
 			: undefined;
+		const yieldArtifact = yieldResult
+			? writeArtifact(manifest.artifactsRoot, {
+					kind: "metadata",
+					relativePath: `metadata/${task.id}.yield.json`,
+					content: `${JSON.stringify(yieldResult, null, 2)}\n`,
+					producer: task.id,
+				})
+			: undefined;
 		manifest = {
 			...manifest,
 			updatedAt: new Date().toISOString(),
@@ -1220,6 +1233,7 @@ export async function runTeamTask(
 				capabilityArtifact,
 				promptPipelineArtifact,
 				...(outputValidationArtifact ? [outputValidationArtifact] : []),
+				...(yieldArtifact ? [yieldArtifact] : []),
 				...(sharedOutputArtifact ? [sharedOutputArtifact] : []),
 				...(logArtifact ? [logArtifact] : []),
 				...(transcriptArtifact ? [transcriptArtifact] : []),

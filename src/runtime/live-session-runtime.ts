@@ -353,7 +353,8 @@ export async function runLiveSessionTask(input: LiveSessionSpawnInput): Promise<
 	if (process.env.PI_CREW_MOCK_LIVE_SESSION === "success") {
 		const agentId = `${input.manifest.runId}:${input.task.id}`;
 		const inherited = input.runtimeConfig?.inheritContext === true && input.parentContext ? ` with inherited context: ${input.parentContext}` : "";
-		const event = { type: "message_end", message: { role: "assistant", content: [{ type: "text", text: `Mock live-session success for ${input.agent.name}${inherited}` }] } };
+		const stdout = input.agent.name === "verifier" ? "PASS: mock verifier completed successfully." : `Mock live-session success for ${input.agent.name}${inherited}`;
+		const event = { type: "message_end", message: { role: "assistant", content: [{ type: "text", text: stdout }] } };
 		const mockSession = { steer: async () => {}, prompt: async () => {}, abort: async () => {} };
 		registerLiveAgent({ agentId, runId: input.manifest.runId, taskId: input.task.id, role: input.task.role, agent: input.agent?.name ?? "mock", description: "mock", session: mockSession, status: "running", workspaceId: input.workspaceId }, appendEvent, input.manifest.eventsPath);
 		appendTranscript(input.transcriptPath, event);
@@ -361,7 +362,6 @@ export async function runLiveSessionTask(input: LiveSessionSpawnInput): Promise<
 		writeSidechainEntry(sidechainPath, { agentId, type: "user", message: { role: "user", content: input.prompt }, cwd: input.task.cwd });
 		writeSidechainEntry(sidechainPath, { agentId, type: "message", message: event, cwd: input.task.cwd });
 		if (isCurrent()) input.onEvent?.(event);
-		const stdout = `Mock live-session success for ${input.agent.name}${inherited}`;
 		if (isCurrent()) input.onOutput?.(stdout);
 		updateLiveAgentStatus(agentId, "completed");
 		markLiveAgentCompleted(agentId);

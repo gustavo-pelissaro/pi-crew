@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+	outputValidationBlockReason,
 	validateWorkerOutput,
 	parseReviewerFindings,
 	parseExplorerResults,
@@ -59,9 +60,27 @@ describe("output-validator", () => {
 			assert.equal(result.formatMatch, true);
 		});
 
-		it("accepts FAIL from verifier", () => {
-			const result = validateWorkerOutput("verifier", "FAIL: test suite — 3 tests failed. Expected 0 failures.");
-			assert.equal(result.formatMatch, true);
+		it("records FAIL and BLOCKED verifier contract outcomes", () => {
+			const failed = validateWorkerOutput("verifier", "FAIL: test suite — 3 tests failed. Expected 0 failures.");
+			assert.equal(failed.formatMatch, true);
+			assert.equal(failed.verifierOutcome, "fail");
+			assert.match(outputValidationBlockReason("verifier", failed) ?? "", /reported FAIL/);
+
+			const blocked = validateWorkerOutput("verifier", "BLOCKED: package registry unavailable.");
+			assert.equal(blocked.formatMatch, true);
+			assert.equal(blocked.verifierOutcome, "blocked");
+			assert.match(outputValidationBlockReason("verifier", blocked) ?? "", /reported BLOCKED/);
+		});
+
+		it("prefers structured verifier yield metadata over the text outcome", () => {
+			const result = validateWorkerOutput("verifier", "PASS: targeted tests passed.");
+			assert.match(outputValidationBlockReason("verifier", result, { structuredData: { verifierOutcome: "FAIL" } }) ?? "", /reported FAIL/);
+		});
+
+		it("blocks completion when output validation is invalid", () => {
+			const result = validateWorkerOutput("verifier", "Verification was inconclusive.");
+			assert.equal(result.valid, false);
+			assert.match(outputValidationBlockReason("verifier", result) ?? "", /Output validation failed/);
 		});
 
 		it("accepts any output for roles without contract", () => {

@@ -28,8 +28,15 @@ durable state on disk.
 ### Concurrency
 
 - Tasks without dependencies run in parallel (up to concurrency limit)
-- Tasks with `dependsOn` wait for predecessors
+- Workflow step IDs in `dependsOn` are resolved to generated task IDs before readiness planning
+- Tasks with `dependsOn` wait for all predecessors; unknown dependencies fail validation instead of being treated as ready
 - Workflow phases enforce ordering
+
+### Verification closeout
+
+- Verifier outcomes use exact `PASS:`, `FAIL:`, or `BLOCKED:` contract markers; structured `submit_result.structuredData.verifierOutcome` metadata takes precedence when present
+- Verifier `FAIL`, `BLOCKED`, or `output-validation.valid=false` leaves verification unsatisfied and blocks policy closeout
+- Failed verification cannot produce a completed-success run
 
 ### Artifacts
 

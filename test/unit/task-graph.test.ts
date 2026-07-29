@@ -123,14 +123,19 @@ test("buildExecutionPlan: wave label undefined when phases differ", () => {
 	assert.equal(plan.waves[0].label, undefined);
 });
 
-test("buildExecutionPlan: ignores unknown dependency IDs gracefully", () => {
+test("buildExecutionPlan: rejects unknown dependency IDs", () => {
+	assert.throws(
+		() => buildExecutionPlan([node("A", ["nonexistent"])]),
+		/depends on unknown task or workflow step 'nonexistent'/,
+	);
+});
+
+test("buildExecutionPlan: resolves workflow step IDs to generated task IDs", () => {
 	const plan = buildExecutionPlan([
-		node("A", ["nonexistent"]),
+		{ ...node("01_explore"), stepId: "explore" },
+		{ ...node("02_verify", ["explore"]), stepId: "verify" },
 	]);
-	// "nonexistent" is not in the task set, so it's ignored → A has no effective deps
-	assert.equal(plan.waves.length, 1);
-	assert.deepEqual(plan.waves[0].taskIds, ["A"]);
-	assert.equal(plan.hasCycle, false);
+	assert.deepEqual(plan.waves.map((wave) => wave.taskIds), [["01_explore"], ["02_verify"]]);
 });
 
 // ── detectCycles ────────────────────────────────────────────────────────────

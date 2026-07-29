@@ -75,7 +75,7 @@ The extension layer should remain thin: user input is normalized into tool param
 
 ### Team runner
 
-`src/runtime/team-runner.ts` drives workflow execution. It reads queued tasks, computes the ready set from the task graph, applies concurrency limits, runs a batch, then merges results back into the latest task state. Terminal task states are monotonic: stale parallel snapshots must not regress completed/failed/cancelled/skipped tasks back to queued/running.
+`src/runtime/team-runner.ts` drives workflow execution. It reads queued tasks, computes the ready set from the task graph, applies concurrency limits, runs a batch, then merges results back into the latest task state. Workflow `dependsOn` references are normalized through the shared task-dependency resolver before both queue scheduling and DAG wave planning; unresolved references are validation errors rather than implicit roots. Terminal task states are monotonic: stale parallel snapshots must not regress completed/failed/cancelled/skipped tasks back to queued/running.
 
 ### Task runner
 
@@ -100,7 +100,7 @@ The extension layer should remain thin: user input is normalized into tool param
 
 `src/runtime/concurrency.ts` picks batch size from explicit limits, team settings, workflow settings, or built-in defaults. User-provided `limits.maxConcurrentWorkers` is hard-capped by default to prevent local DoS; `limits.allowUnboundedConcurrency=true` is an explicit opt-out and emits an observability event.
 
-`src/runtime/policy-engine.ts` applies closeout and safety policy decisions such as limit exceeded, failed task blocking, stale workers, and green-contract failures.
+`src/runtime/policy-engine.ts` applies closeout and safety policy decisions such as limit exceeded, failed task blocking, stale workers, and green-contract failures. Verifier `FAIL`/`BLOCKED` markers and invalid output-validation metadata produce unsatisfied verification evidence, so policy blocks the run instead of issuing successful closeout; structured yield outcome metadata is preferred over the exact text marker when available.
 
 ### Model routing
 

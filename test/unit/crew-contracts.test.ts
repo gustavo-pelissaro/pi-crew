@@ -87,6 +87,26 @@ test("Policy engine blocks unsatisfied green contracts and closes out clean runs
 	assert.equal(clean[0]?.action, "closeout");
 });
 
+test("Policy engine never closes out a failed verifier as completed success", () => {
+	const packet = buildTaskPacket({ manifest: manifest(), step: { ...step, verify: false }, taskId: "01_verify", cwd: process.cwd() });
+	const failedVerifier: TeamTaskState = {
+		id: "01_verify",
+		runId: "team_test",
+		role: "verifier",
+		agent: "verifier",
+		title: "verify",
+		status: "completed",
+		dependsOn: [],
+		cwd: process.cwd(),
+		taskPacket: packet,
+		verification: { requiredGreenLevel: "none", observedGreenLevel: "none", satisfied: false, commands: [], notes: "Verifier reported FAIL." },
+	};
+	const decisions = evaluateCrewPolicy({ manifest: manifest(), tasks: [failedVerifier] });
+	assert.equal(decisions.some((item) => item.action === "closeout"), false);
+	assert.equal(decisions[0]?.action, "block");
+	assert.equal(decisions[0]?.reason, "green_unsatisfied");
+});
+
 test("Policy engine ignores stale heartbeats for terminal tasks", () => {
 	const staleCompleted: TeamTaskState = {
 		id: "a",

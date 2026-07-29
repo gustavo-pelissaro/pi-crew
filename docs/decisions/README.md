@@ -21,3 +21,4 @@ Current decisions derived from 9 review rounds and 13 bug fixes.
 | 0003 | Depth guard for nested live-session | Accepted |
 | 0004 | execFileSync over execSync | Accepted |
 | 0005 | No TypeScript parameter properties | Accepted |
+| 0009 | Strict workflow dependencies and verifier closeout | Accepted |

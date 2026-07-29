@@ -13,6 +13,7 @@ import { withRunLock } from "./locks.ts";
 import type { TeamConfig } from "../teams/team-config.ts";
 import type { WorkflowConfig } from "../workflows/workflow-config.ts";
 import { toPiSessionId } from "../utils/session-utils.ts";
+import { resolveTaskDependencies } from "../utils/task-dependencies.ts";
 
 export interface RunPaths {
 	runId: string;
@@ -107,32 +108,35 @@ export function createRunPaths(cwd: string, runId = createRunId()): RunPaths {
 }
 
 export function createTasksFromWorkflow(runId: string, workflow: WorkflowConfig, team: TeamConfig, cwd: string): TeamTaskState[] {
-	const stepToTaskId = new Map(workflow.steps.map((step, index) => [step.id, createTaskId(step.id, index)]));
-	return workflow.steps.map((step, index) => {
+	const tasks = resolveTaskDependencies(workflow.steps.map((step, index) => {
 		const role = team.roles.find((candidate) => candidate.name === step.role);
-		const id = stepToTaskId.get(step.id) ?? createTaskId(step.id, index);
-		const dependencies = step.dependsOn ?? [];
-		const children = workflow.steps.filter((candidate) => candidate.dependsOn?.includes(step.id)).map((candidate) => stepToTaskId.get(candidate.id)).filter((childId): childId is string => childId !== undefined);
 		return {
-			id,
+			id: createTaskId(step.id, index),
 			runId,
 			stepId: step.id,
 			role: step.role,
 			agent: role?.agent ?? step.role,
 			title: step.id,
-			status: "queued",
-			dependsOn: dependencies,
+			status: "queued" as const,
+			dependsOn: step.dependsOn ?? [],
 			cwd,
 			model: step.model,
-			graph: {
-				taskId: id,
-				parentId: dependencies[0] ? stepToTaskId.get(dependencies[0]) : undefined,
-				children,
-				dependencies: dependencies.map((dep) => stepToTaskId.get(dep) ?? dep),
-				queue: dependencies.length ? "blocked" : "ready",
-			},
 		};
-	});
+	}));
+	const childrenByTaskId = new Map(tasks.map((task) => [task.id, [] as string[]]));
+	for (const task of tasks) {
+		for (const dependency of task.dependsOn) childrenByTaskId.get(dependency)?.push(task.id);
+	}
+	return tasks.map((task) => ({
+		...task,
+		graph: {
+			taskId: task.id,
+			parentId: task.dependsOn[0],
+			children: childrenByTaskId.get(task.id) ?? [],
+			dependencies: task.dependsOn,
+			queue: task.dependsOn.length ? "blocked" : "ready",
+		},
+	}));
 }
 
 export function createRunManifest(params: {

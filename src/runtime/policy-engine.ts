@@ -62,7 +62,8 @@ export function evaluateCrewPolicy(input: PolicyEngineInput): PolicyDecision[] {
 		}
 		if (task.taskPacket?.verification) {
 			const outcome = evaluateGreenContract(task.taskPacket.verification, task.verification);
-			if (!outcome.satisfied && task.status === "completed") {
+			const verificationFailed = task.verification?.satisfied === false || !outcome.satisfied;
+			if (verificationFailed && task.status === "completed") {
 				decisions.push(decision("block", "green_unsatisfied", `Green contract unsatisfied: required=${outcome.requiredGreenLevel}, observed=${outcome.observedGreenLevel}.`, task.id));
 			}
 		}

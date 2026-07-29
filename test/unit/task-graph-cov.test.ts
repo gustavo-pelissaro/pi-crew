@@ -75,16 +75,12 @@ describe("buildExecutionPlan", () => {
 		assert.throws(() => buildExecutionPlan(tasks), /self-dependency/);
 	});
 
-	it("ignores unknown dependencies", () => {
+	it("rejects unknown dependencies", () => {
 		const tasks: TaskNode[] = [
 			{ id: "a", dependsOn: [] },
 			{ id: "b", dependsOn: ["a", "nonexistent"] },
 		];
-		const plan = buildExecutionPlan(tasks);
-		assert.strictEqual(plan.waves.length, 2);
-		assert.deepStrictEqual(plan.waves[0].taskIds, ["a"]);
-		assert.deepStrictEqual(plan.waves[1].taskIds, ["b"]);
-		assert.strictEqual(plan.hasCycle, false);
+		assert.throws(() => buildExecutionPlan(tasks), /depends on unknown task or workflow step 'nonexistent'/);
 	});
 
 	it("sets wave label when all tasks share phase", () => {

@@ -1,4 +1,5 @@
 import type { TeamTaskState } from "../state/types.ts";
+import { resolveTaskDependencies } from "../utils/task-dependencies.ts";
 
 export interface TaskGraphSchedulerSnapshot {
 	ready: string[];
@@ -16,10 +17,11 @@ export interface TaskGraphIndex {
 }
 
 export function buildTaskGraphIndex(tasks: TeamTaskState[]): TaskGraphIndex {
+	const resolved = resolveTaskDependencies(tasks);
 	return {
-		doneSteps: new Set(tasks.filter((task) => task.status === "completed").map((task) => task.stepId).filter((id): id is string => id !== undefined)),
-		idMap: new Map(tasks.map((task) => [task.id, task])),
-		stepToTaskId: new Map(tasks.map((task) => [task.stepId, task.id]).filter((entry): entry is [string, string] => entry[0] !== undefined)),
+		doneSteps: new Set(resolved.filter((task) => task.status === "completed").map((task) => task.stepId).filter((id): id is string => id !== undefined)),
+		idMap: new Map(resolved.map((task) => [task.id, task])),
+		stepToTaskId: new Map(resolved.map((task) => [task.stepId, task.id]).filter((entry): entry is [string, string] => entry[0] !== undefined)),
 	};
 }
 
@@ -49,27 +51,25 @@ function withQueue(task: TeamTaskState, index: TaskGraphIndex): TeamTaskState {
 	return { ...task, graph: task.graph ? { ...task.graph, queue: "blocked" } : task.graph };
 }
 
-function ensureIndex(tasks: TeamTaskState[], index?: TaskGraphIndex): TaskGraphIndex {
-	return index ?? buildTaskGraphIndex(tasks);
-}
-
 export function refreshTaskGraphQueues(tasks: TeamTaskState[], index?: TaskGraphIndex): TeamTaskState[] {
-	const resolved = ensureIndex(tasks, index);
-	return tasks.map((task) => withQueue(task, resolved));
+	const normalized = resolveTaskDependencies(tasks).map((task) => ({
+		...task,
+		graph: task.graph ? { ...task.graph, parentId: task.dependsOn[0], dependencies: task.dependsOn } : task.graph,
+	}));
+	const resolved = index ?? buildTaskGraphIndex(normalized);
+	return normalized.map((task) => withQueue(task, resolved));
 }
 
 export function getReadyTasks(tasks: TeamTaskState[], maxCount = 1, index?: TaskGraphIndex): TeamTaskState[] {
 	return refreshTaskGraphQueues(tasks, index).filter((task) => task.status === "queued" && task.graph?.queue === "ready").slice(0, Math.max(0, maxCount));
 }
 
-export function markTaskRunning(tasks: TeamTaskState[], taskId: string, now = new Date(), index?: TaskGraphIndex): TeamTaskState[] {
-	const resolved = ensureIndex(tasks, index);
-	return refreshTaskGraphQueues(tasks, resolved).map((task) => task.id === taskId ? withQueue({ ...task, status: "running", startedAt: task.startedAt ?? now.toISOString() }, resolved) : task);
+export function markTaskRunning(tasks: TeamTaskState[], taskId: string, now = new Date(), _index?: TaskGraphIndex): TeamTaskState[] {
+	return refreshTaskGraphQueues(tasks.map((task) => task.id === taskId ? { ...task, status: "running", startedAt: task.startedAt ?? now.toISOString() } : task));
 }
 
-export function markTaskDone(tasks: TeamTaskState[], taskId: string, now = new Date(), index?: TaskGraphIndex): TeamTaskState[] {
-	const resolved = ensureIndex(tasks, index);
-	return refreshTaskGraphQueues(tasks.map((task) => task.id === taskId ? { ...task, status: "completed", finishedAt: task.finishedAt ?? now.toISOString() } : task), resolved);
+export function markTaskDone(tasks: TeamTaskState[], taskId: string, now = new Date(), _index?: TaskGraphIndex): TeamTaskState[] {
+	return refreshTaskGraphQueues(tasks.map((task) => task.id === taskId ? { ...task, status: "completed", finishedAt: task.finishedAt ?? now.toISOString() } : task));
 }
 
 export function cancelTaskSubtree(tasks: TeamTaskState[], rootTaskId: string, reason = "Cancelled by task graph scheduler.", now = new Date()): TeamTaskState[] {

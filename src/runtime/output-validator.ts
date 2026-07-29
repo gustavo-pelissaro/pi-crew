@@ -15,8 +15,30 @@ const ROLE_PATTERN_DEFS: Record<string, () => RegExp> = {
 	executor: () => /^(\S+:\d+(-\d+)? — .{1,80}\.|verified:|too-big\.|needs-confirm\.|ambiguous\.|regressed\.)/m,
 	reviewer: () => /^([^:\s]+:\d+:\s+\p{Emoji_Presentation}|No issues\.|totals:)/mu,
 	"security-reviewer": () => /^([^:\s]+:\d+:\s+\p{Emoji_Presentation}|No issues\.|totals:)/mu,
-	verifier: () => /^(PASS:|FAIL:)/m,
+	verifier: () => /^(PASS:|FAIL:|BLOCKED:)/m,
 };
+
+export type VerifierOutcome = "pass" | "fail" | "blocked";
+
+export interface VerifierYieldMetadata {
+	structuredData?: Record<string, unknown>;
+}
+
+export function verifierOutcomeFromOutput(output: string): VerifierOutcome | undefined {
+	const markers = [...output.matchAll(/^(PASS|FAIL|BLOCKED):/gm)].map((match) => match[1]);
+	if (markers.includes("BLOCKED")) return "blocked";
+	if (markers.includes("FAIL")) return "fail";
+	if (markers.includes("PASS")) return "pass";
+	return undefined;
+}
+
+export function verifierOutcomeFromYield(yieldMetadata?: VerifierYieldMetadata): VerifierOutcome | undefined {
+	const value = yieldMetadata?.structuredData?.verifierOutcome;
+	if (value === "pass" || value === "PASS") return "pass";
+	if (value === "fail" || value === "FAIL") return "fail";
+	if (value === "blocked" || value === "BLOCKED") return "blocked";
+	return undefined;
+}
 
 /** Fresh RegExp factories for structural preservation checks (avoids /g lastIndex leak) */
 const makeUrlRe = () => /\bhttps?:\/\/[^\s<>)\]"',;]+/gi;
@@ -31,8 +53,19 @@ export interface OutputValidationResult {
 	formatMatch: boolean;
 	/** Whether structural elements (code, URLs, headings) are preserved */
 	structurePreserved: boolean;
+	/** Exact verifier contract marker, when this is verifier output. */
+	verifierOutcome?: VerifierOutcome;
 	/** Specific issues found */
 	issues: string[];
+}
+
+export function outputValidationBlockReason(role: string, validation: OutputValidationResult | undefined, yieldMetadata?: VerifierYieldMetadata): string | undefined {
+	if (role !== "verifier") return undefined;
+	if (validation?.valid === false) return `Output validation failed: ${validation.issues.join("; ") || "invalid output"}.`;
+	const outcome = verifierOutcomeFromYield(yieldMetadata) ?? validation?.verifierOutcome;
+	if (outcome === "fail") return "Verifier reported FAIL.";
+	if (outcome === "blocked") return "Verifier reported BLOCKED.";
+	return undefined;
 }
 
 /**
@@ -78,6 +111,7 @@ export function validateWorkerOutput(role: string, output: string): OutputValida
 		valid: formatMatch && structurePreserved,
 		formatMatch,
 		structurePreserved,
+		...(role === "verifier" ? { verifierOutcome: verifierOutcomeFromOutput(output) } : {}),
 		issues,
 	};
 }

@@ -309,7 +309,8 @@ test("createTasksFromWorkflow builds tasks for each step", () => {
 		assert.equal(tasks[0].status, "queued");
 		assert.equal(tasks[0].graph?.queue, "ready");
 		assert.equal(tasks[1].stepId, "execute");
-		assert.equal(tasks[1].dependsOn[0], "explore");
+		assert.equal(tasks[1].dependsOn[0], tasks[0].id);
+		assert.equal(tasks[1].graph?.dependencies[0], tasks[0].id);
 		assert.equal(tasks[1].graph?.queue, "blocked");
 	} finally {
 		fs.rmSync(cwd, { recursive: true, force: true });
